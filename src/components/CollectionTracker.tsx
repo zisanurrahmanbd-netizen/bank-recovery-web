@@ -9,7 +9,7 @@ import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
-import { Search, Plus, Download, TrendingUp, DollarSign, Target, Calendar, IndianRupee, Eye, Check, X, Clock, Upload, FileImage } from 'lucide-react';
+import { Search, Plus, Download, TrendingUp, DollarSign, Target, Calendar, IndianRupee, Eye, Check, X, Clock, Upload, FileImage, Settings, AlertTriangle } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { useAuth, useIsAdmin } from '../contexts/AuthContext';
 
@@ -24,6 +24,7 @@ export function CollectionTracker() {
   const [isCustomDateRange, setIsCustomDateRange] = useState(false);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isViewDialogOpen, setIsViewDialogOpen] = useState(false);
+  const [isTargetDialogOpen, setIsTargetDialogOpen] = useState(false);
   const [selectedCollection, setSelectedCollection] = useState<any>(null);
   const [proofImages, setProofImages] = useState<File[]>([]);
   const [previewImages, setPreviewImages] = useState<string[]>([]);
@@ -32,6 +33,10 @@ export function CollectionTracker() {
   const [noProofProvided, setNoProofProvided] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [collectionData, setCollectionData] = useState<any[]>([]);
+  const [monthlyTargets, setMonthlyTargets] = useState<any[]>([]);
+  const [selectedMonth, setSelectedMonth] = useState('all');
+  const [targetMonth, setTargetMonth] = useState(new Date().toLocaleString('default', { month: 'long' }));
+  const [targetYear, setTargetYear] = useState(new Date().getFullYear().toString());
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -196,6 +201,61 @@ export function CollectionTracker() {
         console.error('Error parsing saved collections:', error);
       }
     }
+
+    // Load monthly targets
+    const savedTargets = localStorage.getItem('monthlyTargets');
+    if (!savedTargets) {
+      // Default targets
+      const defaultTargets = [
+        { month: 'Jan 2024', target: 1500000 },
+        { month: 'Feb 2024', target: 1500000 },
+        { month: 'Mar 2024', target: 1500000 },
+        { month: 'Apr 2024', target: 1500000 },
+        { month: 'May 2024', target: 1500000 },
+        { month: 'Jun 2024', target: 1500000 },
+        { month: 'Jul 2024', target: 1500000 },
+        { month: 'Aug 2024', target: 1500000 },
+        { month: 'Sep 2024', target: 1500000 },
+        { month: 'Oct 2024', target: 1500000 },
+        { month: 'Nov 2024', target: 1500000 },
+        { month: 'Dec 2024', target: 1500000 }
+      ];
+      setMonthlyTargets(defaultTargets);
+      localStorage.setItem('monthlyTargets', JSON.stringify(defaultTargets));
+    } else {
+      try {
+        const parsedTargets = JSON.parse(savedTargets);
+        setMonthlyTargets(parsedTargets);
+      } catch (error) {
+        console.error('Error parsing saved targets:', error);
+      }
+    }
+  }, []);
+
+  // Listen for localStorage changes to update data in real-time
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === 'collectionData' && e.newValue) {
+        try {
+          const parsedCollections = JSON.parse(e.newValue);
+          setCollectionData(parsedCollections);
+        } catch (error) {
+          console.error('Error parsing collection data from storage event:', error);
+        }
+      } else if (e.key === 'monthlyTargets' && e.newValue) {
+        try {
+          const parsedTargets = JSON.parse(e.newValue);
+          setMonthlyTargets(parsedTargets);
+        } catch (error) {
+          console.error('Error parsing targets data from storage event:', error);
+        }
+      }
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+    };
   }, []);
 
   // Save collections to localStorage whenever it changes
@@ -206,15 +266,66 @@ export function CollectionTracker() {
     }
   }, [collectionData]);
 
-  const monthlyTrendData = [
-    { month: 'Jan', target: 1500000, achieved: 1200000 },
-    { month: 'Feb', target: 1500000, achieved: 1800000 },
-    { month: 'Mar', target: 1500000, achieved: 1400000 },
-    { month: 'Apr', target: 1500000, achieved: 2100000 },
-    { month: 'May', target: 1500000, achieved: 1900000 },
-    { month: 'Jun', target: 1500000, achieved: 2300000 },
-    { month: 'Jul', target: 1500000, achieved: 1950000 },
-  ];
+  // Save targets to localStorage whenever it changes
+  useEffect(() => {
+    localStorage.setItem('monthlyTargets', JSON.stringify(monthlyTargets));
+  }, [monthlyTargets]);
+
+  // Get monthly trend data based on actual collections and targets
+  const getMonthlyTrendData = () => {
+    // Group collections by month
+    const monthlyData: Record<string, { achieved: number; target: number }> = {};
+    
+    // Initialize with targets
+    monthlyTargets.forEach(target => {
+      monthlyData[target.month] = { achieved: 0, target: target.target };
+    });
+    
+    // Add actual collections
+    collectionData.forEach(collection => {
+      if (collection.status === 'approved') {
+        const date = new Date(collection.date);
+        const month = date.toLocaleString('default', { month: 'short', year: 'numeric' });
+        
+        if (monthlyData[month]) {
+          monthlyData[month].achieved += collection.amountCollected;
+        } else {
+          monthlyData[month] = { achieved: collection.amountCollected, target: 1500000 }; // Default target
+        }
+      }
+    });
+    
+    // Convert to array format
+    return Object.entries(monthlyData).map(([month, data]) => ({
+      month,
+      achieved: data.achieved,
+      target: data.target
+    }));
+  };
+
+  const monthlyTrendData = getMonthlyTrendData();
+
+  // Get available months from collection data
+  const getAvailableMonths = () => {
+    const months = new Set<string>();
+    
+    collectionData.forEach(collection => {
+      const date = new Date(collection.date);
+      const monthYear = date.toLocaleString('default', { month: 'long', year: 'numeric' });
+      months.add(monthYear);
+    });
+    
+    // Add default months if no data
+    if (months.size === 0) {
+      const now = new Date();
+      for (let i = 0; i < 12; i++) {
+        const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        months.add(date.toLocaleString('default', { month: 'long', year: 'numeric' }));
+      }
+    }
+    
+    return Array.from(months).sort();
+  };
 
   // Mock agent assignments - in real app, this would come from API
   const agentAssignments = {
@@ -300,6 +411,14 @@ export function CollectionTracker() {
       const matchesAgent = selectedAgent === 'all' || item.agent === selectedAgent;
       const matchesStatus = selectedStatus === 'all' || item.status === selectedStatus;
       
+      // Month filtering
+      let matchesMonth = true;
+      if (selectedMonth !== 'all') {
+        const itemDate = new Date(item.date);
+        const itemMonthYear = itemDate.toLocaleString('default', { month: 'long', year: 'numeric' });
+        matchesMonth = itemMonthYear === selectedMonth;
+      }
+      
       // Date range filtering
       let matchesDateRange = true;
       if (isCustomDateRange && dateRange.start && dateRange.end) {
@@ -309,7 +428,7 @@ export function CollectionTracker() {
         matchesDateRange = itemDate >= startDate && itemDate <= endDate;
       }
       
-      return matchesSearch && matchesBank && matchesAgent && matchesStatus && matchesDateRange;
+      return matchesSearch && matchesBank && matchesAgent && matchesStatus && matchesMonth && matchesDateRange;
     });
     
     return filtered;
@@ -317,11 +436,42 @@ export function CollectionTracker() {
   
   const filteredData = getFilteredCollections();
   
+  // Get current month target
+  const getCurrentMonthTarget = () => {
+    const currentMonth = new Date().toLocaleString('default', { month: 'long', year: 'numeric' });
+    const target = monthlyTargets.find(t => t.month === currentMonth);
+    return target ? target.target : 1500000;
+  };
+  
+  // Get total overdue files from localStorage
+  const getTotalOverdueFiles = () => {
+    const savedBankFiles = localStorage.getItem('bankFiles');
+    if (savedBankFiles) {
+      try {
+        const bankFiles = JSON.parse(savedBankFiles);
+        // Count files with expired dates
+        return bankFiles.filter((file: any) => {
+          if (file.expiryDate) {
+            const expiryDate = new Date(file.expiryDate);
+            const today = new Date();
+            return expiryDate < today;
+          }
+          return false;
+        }).length;
+      } catch (error) {
+        console.error('Error parsing bank files:', error);
+        return 0;
+      }
+    }
+    return 0;
+  };
+  
   const summaryStats = {
     totalCollected: filteredData.reduce((sum, item) => sum + item.amountCollected, 0),
-    monthlyTarget: 1500000,
+    monthlyTarget: getCurrentMonthTarget(),
     averagePercent: filteredData.length > 0 ? filteredData.reduce((sum, item) => sum + item.percent, 0) / filteredData.length : 0,
-    totalTransactions: filteredData.length
+    totalTransactions: filteredData.length,
+    totalOverdue: getTotalOverdueFiles()
   };
 
   const getStatusBadge = (status: string) => {
@@ -492,6 +642,28 @@ export function CollectionTracker() {
     alert(`Collection report for ${newCollection.clientName} (${newCollection.clientId}) submitted successfully! It has been saved and will appear in the admin's pending approvals. The page will maintain this data even if refreshed.`);
   };
 
+  // Handle target update
+  const handleUpdateTarget = (month: string, newTarget: number) => {
+    setMonthlyTargets(prevTargets => 
+      prevTargets.map(target => 
+        target.month === month ? { ...target, target: newTarget } : target
+      )
+    );
+  };
+
+  // Handle adding a new target month
+  const handleAddTargetMonth = () => {
+    const monthYear = `${targetMonth} ${targetYear}`;
+    const existingTarget = monthlyTargets.find(t => t.month === monthYear);
+    
+    if (!existingTarget) {
+      const newTarget = { month: monthYear, target: 1500000 };
+      setMonthlyTargets(prev => [...prev, newTarget]);
+    }
+  };
+
+  const availableMonths = getAvailableMonths();
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -505,6 +677,126 @@ export function CollectionTracker() {
             <Download className="h-4 w-4" />
             Export
           </Button>
+          {isAdmin && (
+            <Dialog open={isTargetDialogOpen} onOpenChange={setIsTargetDialogOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline" className="flex items-center gap-2">
+                  <Target className="h-4 w-4" />
+                  Set Targets
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
+                <DialogHeader>
+                  <DialogTitle>Set Monthly Targets</DialogTitle>
+                  <p className="text-sm text-gray-600">Define collection targets for each month</p>
+                </DialogHeader>
+                
+                {/* Add new month/year */}
+                <div className="flex flex-wrap gap-4 items-end p-4 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg border border-blue-200 my-4">
+                  <div className="flex-1 min-w-[150px]">
+                    <Label className="text-sm font-medium text-gray-700">Month</Label>
+                    <Select value={targetMonth} onValueChange={setTargetMonth}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map(month => (
+                          <SelectItem key={month} value={month}>{month}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex-1 min-w-[100px]">
+                    <Label className="text-sm font-medium text-gray-700">Year</Label>
+                    <Select value={targetYear} onValueChange={setTargetYear}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i).map(year => (
+                          <SelectItem key={year} value={year.toString()}>{year}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button 
+                    onClick={handleAddTargetMonth} 
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-2 rounded-md transition-colors"
+                  >
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add Month
+                  </Button>
+                </div>
+                
+                {/* Existing targets - Scrollable */}
+                <div className="flex-1 min-h-0">
+                  <h3 className="text-sm font-medium text-gray-700 mb-3">Monthly Targets</h3>
+                  <div className="h-64 overflow-y-auto pr-2 space-y-3 border rounded-lg p-2">
+                    {monthlyTargets.length > 0 ? (
+                      monthlyTargets.map((target, index) => (
+                        <div key={index} className="flex items-center gap-4 p-4 border rounded-lg bg-white hover:bg-gray-50 transition-colors">
+                          <div className="flex-1">
+                            <Label className="text-sm font-medium text-gray-700">{target.month}</Label>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <div className="text-sm text-gray-500 font-medium">BDT</div>
+                            <div className="w-40">
+                              <Input
+                                type="number"
+                                value={target.target}
+                                onChange={(e) => {
+                                  const newValue = e.target.value === '' ? 0 : Number(e.target.value);
+                                  handleUpdateTarget(target.month, newValue);
+                                }}
+                                onFocus={(e) => e.target.select()}
+                                className="text-right font-medium border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                                min="0"
+                                step="1000"
+                                placeholder="Enter target amount"
+                              />
+                            </div>
+                            <Button 
+                              variant="ghost" 
+                              size="sm"
+                              onClick={() => setMonthlyTargets(prev => prev.filter((_, i) => i !== index))}
+                              className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50"
+                              title="Remove this target"
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-center py-8 text-gray-500">
+                        <Target className="h-12 w-12 mx-auto mb-3 text-gray-300" />
+                        <p className="text-sm">No monthly targets set yet</p>
+                        <p className="text-xs">Use the form above to add your first target</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                
+                {/* Footer buttons */}
+                <div className="flex justify-end gap-3 pt-4 border-t border-gray-200 mt-4">
+                  <Button 
+                    variant="outline" 
+                    onClick={() => setIsTargetDialogOpen(false)}
+                    className="px-6 py-2"
+                  >
+                    Cancel
+                  </Button>
+                  <Button 
+                    onClick={() => setIsTargetDialogOpen(false)}
+                    className="bg-green-600 hover:bg-green-700 text-white px-6 py-2"
+                  >
+                    <Check className="h-4 w-4 mr-2" />
+                    Save Targets
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
           {!isAdmin && (
             <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
               <DialogTrigger asChild>
@@ -748,30 +1040,17 @@ export function CollectionTracker() {
       </div>
 
       {/* Summary Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <Card className="border-0 shadow-lg">
-          <div className="h-2 bg-gradient-to-r from-green-500 to-green-600" />
-          <CardContent className="p-6">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 rounded-lg bg-green-100">
-                <DollarSign className="h-5 w-5 text-green-600" />
-              </div>
-              <h3 className="text-sm font-medium text-gray-600">Total Collected</h3>
-            </div>
-            <span className="text-2xl font-bold text-gray-900">৳{summaryStats.totalCollected.toLocaleString()}</span>
-          </CardContent>
-        </Card>
-
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
         <Card className="border-0 shadow-lg">
           <div className="h-2 bg-gradient-to-r from-blue-500 to-blue-600" />
           <CardContent className="p-6">
             <div className="flex items-center gap-3 mb-2">
               <div className="p-2 rounded-lg bg-blue-100">
-                <Target className="h-5 w-5 text-blue-600" />
+                <DollarSign className="h-5 w-5 text-blue-600" />
               </div>
-              <h3 className="text-sm font-medium text-gray-600">Monthly Target</h3>
+              <h3 className="text-sm font-medium text-gray-600">Total Collected</h3>
             </div>
-            <span className="text-2xl font-bold text-gray-900">৳{summaryStats.monthlyTarget.toLocaleString()}</span>
+            <span className="text-2xl font-bold text-gray-900">BDT {summaryStats.totalCollected.toLocaleString()}</span>
           </CardContent>
         </Card>
 
@@ -780,11 +1059,11 @@ export function CollectionTracker() {
           <CardContent className="p-6">
             <div className="flex items-center gap-3 mb-2">
               <div className="p-2 rounded-lg bg-purple-100">
-                <TrendingUp className="h-5 w-5 text-purple-600" />
+                <Target className="h-5 w-5 text-purple-600" />
               </div>
-              <h3 className="text-sm font-medium text-gray-600">Avg Recovery %</h3>
+              <h3 className="text-sm font-medium text-gray-600">Monthly Target</h3>
             </div>
-            <span className="text-2xl font-bold text-gray-900">{summaryStats.averagePercent.toFixed(1)}%</span>
+            <span className="text-2xl font-bold text-gray-900">BDT {summaryStats.monthlyTarget.toLocaleString()}</span>
           </CardContent>
         </Card>
 
@@ -793,7 +1072,20 @@ export function CollectionTracker() {
           <CardContent className="p-6">
             <div className="flex items-center gap-3 mb-2">
               <div className="p-2 rounded-lg bg-orange-100">
-                <Calendar className="h-5 w-5 text-orange-600" />
+                <TrendingUp className="h-5 w-5 text-orange-600" />
+              </div>
+              <h3 className="text-sm font-medium text-gray-600">Avg Recovery %</h3>
+            </div>
+            <span className="text-2xl font-bold text-gray-900">{summaryStats.averagePercent.toFixed(1)}%</span>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-lg">
+          <div className="h-2 bg-gradient-to-r from-green-500 to-green-600" />
+          <CardContent className="p-6">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="p-2 rounded-lg bg-green-100">
+                <Calendar className="h-5 w-5 text-green-600" />
               </div>
               <h3 className="text-sm font-medium text-gray-600">Transactions</h3>
             </div>
@@ -824,11 +1116,11 @@ export function CollectionTracker() {
               <XAxis dataKey="month" stroke="#6B7280" />
               <YAxis 
                 stroke="#6B7280"
-                tickFormatter={(value) => `৳${value.toLocaleString()}`}
+                tickFormatter={(value) => `BDT ${value.toLocaleString()}`}
               />
               <Tooltip 
                 formatter={(value, name) => [
-                  `৳${value.toLocaleString()}`, 
+                  `BDT ${value.toLocaleString()}`, 
                   name === 'achieved' ? 'Achieved' : 'Target'
                 ]}
                 labelStyle={{ color: '#374151' }}
@@ -868,6 +1160,19 @@ export function CollectionTracker() {
                 />
               </div>
             </div>
+            
+            {/* Month Filter */}
+            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+              <SelectTrigger className="w-40">
+                <SelectValue placeholder="All Months" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Months</SelectItem>
+                {availableMonths.map((month, index) => (
+                  <SelectItem key={index} value={month}>{month}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             
             {/* Date Filter Section */}
             <div className="flex items-center gap-2">
@@ -948,7 +1253,7 @@ export function CollectionTracker() {
             )}
             
             {/* Clear Filters Button */}
-            {(isCustomDateRange || selectedBank !== 'all' || selectedStatus !== 'all' || (isAdmin && selectedAgent !== 'all') || searchQuery) && (
+            {(isCustomDateRange || selectedBank !== 'all' || selectedStatus !== 'all' || selectedMonth !== 'all' || (isAdmin && selectedAgent !== 'all') || searchQuery) && (
               <Button
                 variant="outline"
                 size="sm"
@@ -957,6 +1262,7 @@ export function CollectionTracker() {
                   setSelectedBank('all');
                   setSelectedStatus('all');
                   setSelectedAgent('all');
+                  setSelectedMonth('all');
                   setIsCustomDateRange(false);
                   setDateRange({ start: '', end: '' });
                 }}
